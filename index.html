@@ -46,7 +46,7 @@ const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
 const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ?test в адресе: полночь через 10 секунд
 const target=new URLSearchParams(location.search).has('test')?Date.now()+10000:new Date(2027,0,1).getTime();
-let W,H,scene,birds=[],flakes=[],sparks=[],party=false,mouse={x:innerWidth/2,y:innerHeight/2};
+let W,H,scene,front,birds=[],flakes=[],sparks=[],party=false,mouse={x:innerWidth/2,y:innerHeight/2};
 
 function rng(s){return()=>{s=s*16807%2147483647;return s/2147483647}}
 function layer(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
@@ -88,17 +88,18 @@ const head=(()=>{
   return c;
 })();
 function drawBird(b,t){
-  const dance=party&&!calm?1:0, br=calm?0:Math.sin(t*1.3+b.p);
-  const hop=dance?Math.abs(Math.sin(t*6+b.p))*24:b.jump*30;
+  const dance=calm?0:clamp((E-5)/1.5), br=calm?0:Math.sin(t*1.3+b.p);
+  const hop=dance?Math.abs(Math.sin(t*6+b.p))*24*dance:b.jump*30+(E>WAVE&&E<WAVE+.7&&!calm?Math.sin((E-WAVE)/.7*Math.PI)*34:0);
   g.save();g.translate(b.x,b.y);
   g.fillStyle='#4b586455';g.beginPath();g.ellipse(0,0,85*b.s,11*b.s,0,0,7);g.fill();
   g.scale(b.s*b.dir,b.s);g.translate(0,-hop);
-  g.rotate(dance?Math.sin(t*6+b.p)*.09:br*.008);
+  g.rotate(dance?Math.sin(t*6+b.p)*.09*dance:br*.008);
   g.save();g.scale(1,1+br*.007);g.drawImage(body,-BW/2,-BH+6,BW,BH);g.restore();
   // голова следит за курсором
-  const hx=b.x,hy=b.y-345*b.s,want=Math.max(-.45,Math.min(.4,Math.atan2(mouse.y-hy,Math.abs(mouse.x-hx)+140)*.6-.1));
+  const look=E>=0&&E<6?{x:W*blastX(),y:H*.45}:mouse;
+  const hx=b.x,hy=b.y-345*b.s,want=Math.max(-.45,Math.min(.4,Math.atan2(look.y-hy,Math.abs(look.x-hx)+140)*.6-.1));
   b.a+=(want-b.a)*.05;
-  g.translate(6,-342+br*2);g.rotate(b.a-b.jump*.5+(dance?Math.sin(t*12+b.p)*.18:0));
+  g.translate(6,-342+br*2);g.rotate(b.a-b.jump*.5+(dance?Math.sin(t*12+b.p)*.18*dance:0));
   g.drawImage(head,-90,-90,280,220);
   if((t+b.p*2)%5>.14||calm){g.fillStyle=party?'#ffb35c':'#f4f6f5';g.beginPath();g.arc(19,-10,2.6,0,7);g.fill()}
   g.restore();
@@ -109,11 +110,13 @@ function drawBird(b,t){
 function build(){
   const dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
   cv.width=W*dpr;cv.height=H*dpr;g.setTransform(dpr,0,0,dpr,0,0);
-  scene=layer(W*dpr,H*dpr);const x=scene.getContext('2d');x.scale(dpr,dpr);
+  scene=layer(W*dpr,H*dpr);let x=scene.getContext('2d');x.scale(dpr,dpr);
   let s=x.createLinearGradient(0,0,0,H);s.addColorStop(0,'#414b54');s.addColorStop(.5,'#74797a');s.addColorStop(.75,'#a39a8e');
   x.fillStyle=s;x.fillRect(0,0,W,H);
   const sx=W*.78,sy=H*.5;s=x.createRadialGradient(sx,sy,0,sx,sy,H*.42);
   s.addColorStop(0,'#ffc98acc');s.addColorStop(.09,'#f0a56a88');s.addColorStop(1,'#f0a56a00');x.fillStyle=s;x.fillRect(0,0,W,H);
+  // город и земля отдельным слоем: взрыв рисуется между ним и небом
+  front=layer(W*dpr,H*dpr);x=front.getContext('2d');x.scale(dpr,dpr);
   // руины, дальние светлее
   [['#858583',.75,.17,11],['#646a6d',.79,.24,29]].forEach(([col,base,max,seed])=>{
     const r=rng(seed);x.fillStyle=col;let px=-20;
@@ -140,21 +143,82 @@ function firework(){
   const x=W*(.1+Math.random()*.8),y=H*(.1+Math.random()*.4),c=['#ffb35c','#ff7a45','#fff1d6','#b9e1e8'][Math.random()*4|0];
   for(let i=0;i<70;i++){const a=Math.random()*6.283,v=1+Math.random()*4.5;sparks.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,c})}
 }
+/* ---------- взрыв ---------- */
+const WAVE=1.4,clamp=v=>Math.max(0,Math.min(1,v)),blastX=()=>W<700?.42:.487;
+let E=-1,boomT=-1;
+// рваный клуб: много мелких пятен, сверху светлее
+function puff(seed,pal){
+  const l=layer(128,128),x=l.getContext('2d'),r=rng(seed);
+  for(let i=0;i<150;i++){
+    const a=r()*6.283,q=Math.sqrt(r())*(1-i/400),px=64+Math.cos(a)*44*q,py=64+Math.sin(a)*42*q,n=7+r()*13;
+    const c=pal[Math.max(0,Math.min(pal.length-1,((py-20)/88*pal.length+(r()-.5)*1.7)|0))],s=x.createRadialGradient(px,py,0,px,py,n);
+    s.addColorStop(0,c+'bb');s.addColorStop(.5,c+'66');s.addColorStop(1,c+'00');x.fillStyle=s;x.fillRect(px-n,py-n,n*2,n*2);
+  }
+  return l;
+}
+const hot=[11,23,37].map(s=>puff(s,['#fff0b8','#ffd070','#ff9d38','#f0701f','#c9431a']));
+const smoke=[41,53,67].map(s=>puff(s,['#b59a86','#94796a','#735d53','#55483f','#3d3531']));
+const pr=rng(505),stem=Array.from({length:60},(_,i)=>({y:i/60,o:pr()*2-1,s:.8+pr()*.5,v:i%3}));
+const dust=Array.from({length:50},(_,i)=>({o:pr()*2-1,s:.6+pr()*.7,y:pr(),v:i%3}));
+// края шапки рисуются первыми, середина поверх
+const cap=Array.from({length:130},(_,i)=>({a:pr()*6.283,q:Math.sqrt(pr()),s:.75+pr()*.55,v:i%3})).sort((a,b)=>b.q-a.q);
+const bc=layer(1,1),bg=bc.getContext('2d');
+function drawPuff(x,y,r,heat,v){
+  if(heat<.97){bg.globalAlpha=1;bg.drawImage(smoke[v],x-r,y-r,r*2,r*2)}
+  if(heat>.03){bg.globalAlpha=heat;bg.drawImage(hot[v],x-r,y-r,r*2,r*2)}
+}
+function drawBlast(t){
+  const x=W*blastX(),gy=H*.77,u=Math.min(H*.15,W*.3),k=1-Math.exp(-E/3.2),drift=calm?0:t;
+  const cy=gy-H*.27*k,R=u*(.3+.7*k),cool=clamp((E-2)/12);
+  g.save();
+  const s=g.createRadialGradient(x,cy,0,x,cy,H*.65);
+  s.addColorStop(0,'#ffb04acc');s.addColorStop(.4,'#e8622c66');s.addColorStop(1,'#e8622c00');
+  g.globalAlpha=1-cool*.45;g.fillStyle=s;g.fillRect(0,0,W,H);
+  // ударная волна
+  const w=clamp((E-.5)/2.6);
+  if(w>0&&w<1){g.globalAlpha=(1-w)*.7;g.strokeStyle='#fff1d6';g.lineWidth=2+10*(1-w);g.beginPath();g.ellipse(x,gy-H*.05,W*.8*w,H*.3*w,0,0,7);g.stroke()}
+  // клубы в половинном разрешении: мягче и быстрее
+  const bw=Math.ceil(W/2),bh=Math.ceil(H/2);if(bc.width!=bw||bc.height!=bh){bc.width=bw;bc.height=bh}
+  bg.setTransform(1,0,0,1,0,0);bg.clearRect(0,0,bw,bh);bg.setTransform(.5,0,0,.5,0,0);
+  for(const d of dust)drawPuff(x+d.o*u*2.3*k,gy-(.1+d.y*.35)*u*(1.2-Math.abs(d.o)),u*.36*d.s*(.4+.6*k),clamp(.8-cool*1.2-Math.abs(d.o)*.6),d.v);
+  for(const p of stem){const y=gy+(cy-gy)*p.y,n=.13+.22*Math.pow(Math.abs(p.y-.5)*1.9,2.4);
+    drawPuff(x+p.o*u*n*.8+Math.sin(drift*.6+p.y*9)*u*.02,y,u*(n+.12)*p.s,clamp(1-cool*1.1+(1-p.y)*.1),p.v)}
+  // шапка: верх куполом остывает первым, низ светится
+  for(const p of cap){const a=p.a+Math.sin(drift*.25+p.q*7)*.14,sy=Math.sin(a),up=sy<0?.62:.3;
+    drawPuff(x+Math.cos(a)*R*p.q,cy+sy*R*up*p.q,R*.29*p.s,clamp(1-cool*1.15+sy*.5*cool),p.v)}
+  g.globalAlpha=1;g.drawImage(bc,0,0,W,H);
+  g.restore();
+}
+function drawGlow(){ // отсвет на городе и снегу
+  const x=W*blastX(),s=g.createRadialGradient(x,H*.74,0,x,H*.74,Math.max(W,H)*.6);
+  s.addColorStop(0,'#ff9a4a');s.addColorStop(1,'#ff6a2a00');
+  g.save();g.globalCompositeOperation='soft-light';g.globalAlpha=.85-.35*clamp(E/14);g.fillStyle=s;g.fillRect(0,0,W,H);g.restore();
+}
 let last=0,nextFw=0;
 function frame(ms){
   const t=ms/1000,dt=Math.min(3,(ms-last)/16.7);last=ms;
+  if(party&&boomT<0)boomT=t;
+  E=party?(calm?16:Math.max(0,t-boomT)):-1;
+  const quake=E>WAVE&&!calm?Math.exp(-(E-WAVE)*1.1):0;
+  cv.style.transform=quake>.01?`translate(${Math.sin(t*47)*9*quake}px,${Math.sin(t*39)*7*quake}px) scale(${1+quake*.025})`:'';
   g.drawImage(scene,0,0,W,H);
-  if(party&&!calm&&t>nextFw){firework();nextFw=t+.45+Math.random()*.6}
+  if(E>=0)drawBlast(t);
+  g.drawImage(front,0,0,W,H);
+  if(E>=0)drawGlow();
+  if(E>7&&!calm&&t>nextFw){firework();nextFw=t+.45+Math.random()*.6}
   sparks=sparks.filter(p=>p.l>0);
   for(const p of sparks){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=.045*dt;p.l-=.014*dt;g.globalAlpha=Math.max(0,p.l);g.fillStyle=p.c;g.fillRect(p.x,p.y,3,3)}
   g.globalAlpha=1;
   for(const b of birds)drawBird(b,t);
   g.fillStyle='#f5f6f4';
   for(const f of flakes){
-    if(!calm){f.y+=f.z*1.5*dt;f.x+=(f.z*.9+Math.sin(t+f.p)*.5)*dt;if(f.y>H){f.y=-5;f.x=Math.random()*W}if(f.x>W)f.x=-4}
+    if(!calm){f.y+=f.z*1.5*dt;f.x+=(f.z*.9+Math.sin(t+f.p)*.5+(f.x<W*blastX()?-1:1)*quake*22*f.z)*dt;if(f.x<-6)f.x=W;if(f.y>H){f.y=-5;f.x=Math.random()*W}if(f.x>W)f.x=-4}
     g.globalAlpha=.3+f.z*.4;g.beginPath();g.arc(f.x,f.y,f.z*2,0,7);g.fill();
   }
-  g.globalAlpha=1;requestAnimationFrame(frame);
+  g.globalAlpha=1;
+  // одна вспышка без мерцания
+  if(E>=0&&E<3&&!calm){g.globalAlpha=Math.pow(1-E/3,1.6);g.fillStyle='#fff6e2';g.fillRect(-20,-20,W+40,H+40);g.globalAlpha=1}
+  requestAnimationFrame(frame);
 }
 
 /* ---------- отсчёт ---------- */
@@ -163,7 +227,7 @@ function tick(){
   const left=target-Date.now();
   if(left<=0){
     if(!party){party=true;document.body.classList.add('happy');$('title').textContent='2027';
-      $('msg').textContent='С Новым годом! Лофаминусы дошли. Они помогут нам выжить.';squawk();}
+      $('msg').textContent='С Новым годом! Лофаминусы дошли. Они помогут нам выжить.';boom();setTimeout(squawk,5200);}
     return;
   }
   const n=Math.ceil(left/1000),v={d:n/86400|0,h:(n/3600|0)%24,m:(n/60|0)%60,s:n%60};
@@ -173,18 +237,26 @@ function tick(){
 }
 
 /* ---------- звук ---------- */
-let ac,master,on=false;
+let ac,master,noise,on=false;
 $('snd').onclick=()=>{
   if(!ac){
     ac=new (window.AudioContext||webkitAudioContext)();master=ac.createGain();master.connect(ac.destination);
     const buf=ac.createBuffer(1,ac.sampleRate*4,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-    const src=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain(),lfo=ac.createOscillator(),lg=ac.createGain();
+    noise=buf;const src=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain(),lfo=ac.createOscillator(),lg=ac.createGain();
     src.buffer=buf;src.loop=true;f.type='bandpass';f.frequency.value=420;f.Q.value=2.5;v.gain.value=.28;lfo.frequency.value=.11;lg.gain.value=230;
     lfo.connect(lg).connect(f.frequency);src.connect(f).connect(v).connect(master);src.start();lfo.start();
   }
   on=!on;ac.resume();master.gain.setTargetAtTime(on?1:0,ac.currentTime,.15);
   $('snd').textContent=on?'Выключить звук':'Включить звук';$('snd').setAttribute('aria-pressed',on);
 };
+function boom(){
+  if(!on)return;const t=ac.currentTime+WAVE,n=ac.createBufferSource(),f=ac.createBiquadFilter(),v=ac.createGain(),o=ac.createOscillator(),ov=ac.createGain();
+  n.buffer=noise;n.loop=true;f.type='lowpass';f.frequency.setValueAtTime(900,t);f.frequency.exponentialRampToValueAtTime(60,t+6);
+  v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(.7,t+.05);v.gain.exponentialRampToValueAtTime(.001,t+7);
+  o.frequency.setValueAtTime(75,t);o.frequency.exponentialRampToValueAtTime(28,t+2.5);
+  ov.gain.setValueAtTime(0,t);ov.gain.linearRampToValueAtTime(.6,t+.03);ov.gain.exponentialRampToValueAtTime(.001,t+3);
+  n.connect(f).connect(v).connect(master);o.connect(ov).connect(master);n.start(t);n.stop(t+7);o.start(t);o.stop(t+3);
+}
 function squawk(size=.7){
   if(!on)return;const t=ac.currentTime,o=ac.createOscillator(),f=ac.createBiquadFilter(),v=ac.createGain(),p=300-size*130;
   o.type='sawtooth';o.frequency.setValueAtTime(p,t);o.frequency.linearRampToValueAtTime(p*1.7,t+.12);o.frequency.exponentialRampToValueAtTime(p*.6,t+.6);
